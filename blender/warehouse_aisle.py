@@ -254,7 +254,8 @@ for sx in (-1, 1):
     box(30 - SKY_W / 2, L + 30, 0.2, sx * (SKY_W / 2 + (30 - SKY_W / 2) / 2), -L / 2 + 6, H, M["roof"], key="roofside")
 glass = mat("glass", (0.95, 0.97, 1.0), 0.02, alpha=0.08)
 frame = mat("skyframe", srgb("#4a525c"), 0.5, 0.6)
-for i in range(-3, 16):
+box(SKY_W, 3.0, 0.2, 0, 19.7, H, M["roof"], key="rooffront")
+for i in range(-2, 16):
     y = 4 - i * 6
     box(SKY_W, 6 - SKY_L, 0.2, 0, y - 3, H, M["roof"], key="roofgap")      # solid roof between skylights
     gp = box(SKY_W, SKY_L, 0.02, 0, y, H + 0.05, glass, key="glass")
@@ -264,7 +265,7 @@ for i in range(-3, 16):
     box(SKY_W, 0.06, 0.08, 0, y, H, frame, key="mullx")
     box(24, 0.18, 0.6, 0, y - 3, H - 0.8, M["truss"], key="truss")
 # bright sky above the openings
-skyp = box(40, L + 40, 0.1, 0, -L / 2 + 6, H + 6, M["sky"], key="skyplane")
+skyp = box(40, L + 26, 0.1, 0, -L / 2 + 5, H + 6, M["sky"], key="skyplane")
 skyp.visible_shadow = False
 for x in (-4.5, 4.5):
     box(0.25, L, 0.35, x, -L / 2 + 6, H - 1.2, M["truss"], key="purlin")
@@ -276,7 +277,7 @@ for sx in (-28, 28):
     box(0.32, L + 30, 2.2, sx, -L / 2 + 6, 0, M["navy"], key="sidenavy")
 
 # pendant lamps over the aisle
-for i in range(-3, 14):
+for i in range(-2, 14):
     y = 2 - i * 6.5
     for x in (-2.2, 2.2) if i % 2 else (0,):
         cyl(0.012, 3.0, x, y, H - 1.5, M["steel"], 6)
@@ -657,10 +658,12 @@ box(170, 95, 0.02, 0, FRONT_Y + 47.6, -0.03, asphalt, key="asphalt")
 box(60, 2.6, 0.1, 0, FRONT_Y + 3.0, -0.02, kerb, key="pavement")
 def tree(x, y, s):
     cyl(0.16 * s, 2.4 * s, x, y, 1.2 * s, bark, 10)
-    for k in range(7):
-        a = k * 2.4
-        o = place(sphere_mesh(1.0, leaf), x + math.cos(a) * 0.85 * s * (k > 0), y + math.sin(a) * 0.85 * s * (k > 0), (3.0 + 0.28 * (k % 4)) * s)
-        o.scale = (s * (0.95 + 0.12 * (k % 3)),) * 3
+    for k in range(30):
+        # points spread over an egg-shaped crown (golden-angle spiral)
+        h_ = 1 - 2 * (k + 0.5) / 30
+        rad, a = math.sqrt(1 - h_ * h_), k * 2.39996
+        o = place(sphere_mesh(1.0, leaf), x + math.cos(a) * rad * 1.15 * s, y + math.sin(a) * rad * 1.15 * s, (3.35 + h_ * 1.25) * s)
+        o.scale = tuple(s * v_ for v_ in (0.52 + 0.1 * (k % 3), 0.5 + 0.1 * (k % 4), 0.42 + 0.08 * (k % 2)))
 CAR_COLS = [mat("car%d" % i, srgb(c), 0.25, 0.2, coat=0.8) for i, c in enumerate(("#c9ced3", "#2f4f7f", "#a5352c", "#e9e6df", "#4a4f55", "#7f8f5a"))]
 def car(x, y, paint, flip=False):
     s = -1 if flip else 1
@@ -702,6 +705,117 @@ for i in range(40):
 for x, yy, rr_ in ((5.5, FRONT_Y + 9.5, 0.4), (-7.5, FRONT_Y + 10.5, -0.2)):
     flatbed_cart(x, yy, rot=rr_)
 
+# member desk: bright panels over the counter, so the board and screens read clearly
+desk_panel = mat("desk_panel", srgb("#fff6e6"), 0.3, emit=srgb("#fff2da"), emit_strength=12.0)
+for x in (12.0, 15.5, 19.0):
+    box(2.4, 0.5, 0.08, x, FRONT_Y - 3.6, 6.9, desk_panel, key="deskpanel")
+    for dx in (-1.0, 1.0):
+        cyl(0.012, H - 7.0, x + dx, FRONT_Y - 3.6, (H + 7.0) / 2, M["steel"], 6)
+dl_ = bpy.data.lights.new("deskfill", "AREA")
+dl_.shape, dl_.size, dl_.size_y, dl_.energy, dl_.color = "RECTANGLE", 10.0, 1.5, 650, srgb("#ffecd0")
+dlo = bpy.data.objects.new("deskfill", dl_)
+dlo.location = (DX, FRONT_Y - 4.6, 7.2)
+dlo.rotation_euler = (math.radians(28), 0, 0)
+col.objects.link(dlo)
+
+# ------------------------------------------------------------------ loading dock: its own hall behind the store (y -94 to -124)
+DY0, DY1, DH = -94.0, -124.0, 9.0
+dyc = (DY0 + DY1) / 2
+box(46, 30, 0.05, 0, dyc, -0.05, M["floor"], key="dockfloor")
+box(46, 0.3, DH, 0, DY0, 0, M["wall"], key="dockback")
+for sx in (-23, 23):
+    box(0.3, 30, DH, sx, dyc, 0, M["wall"], key="dockside")
+    box(0.34, 30, 2.2, sx, dyc, 0, M["navy"], key="docksidenavy")
+    box(0.38, 30, 0.25, sx, dyc, 2.2, stripe, key="docksidestripe")
+dock_panel = mat("dock_panel", srgb("#fff3dc"), 0.3, emit=srgb("#fff0d4"), emit_strength=9.0)
+box(46.4, 30.4, 0.2, 0, dyc, DH, M["roof"], key="dockroof")
+for x in (-14, 0, 14):
+    for y in (-100, -108, -116):
+        box(4.6, 2.4, 0.05, x, y, DH - 0.06, dock_panel, key="dockpanel")
+for y in (-96, -104, -112, -120):
+    box(45, 0.2, 0.6, 0, y, DH - 0.8, M["truss"], key="docktruss")
+# wall with three dock doors
+DOORS, DW_, DHT = (-11.0, 0.0, 11.0), 3.8, 4.4
+edges = [-23.0] + [v for d in DOORS for v in (d - DW_ / 2, d + DW_ / 2)] + [23.0]
+for a, b in zip(edges[0::2], edges[1::2]):
+    box(b - a, 0.3, DHT, (a + b) / 2, DY1, 0, M["wall"], key="dockpier")
+    box(b - a, 0.36, 2.2, (a + b) / 2, DY1, 0, M["navy"], key="dockpiernavy")
+    box(b - a, 0.40, 0.25, (a + b) / 2, DY1, 2.2, stripe, key="dockpierstripe")
+box(46, 0.3, DH - DHT, 0, DY1, DHT, M["wall"], key="docklintel")
+trailer = mat("trailer_white", srgb("#eceae4"), 0.45)
+trailer_in = mat("trailer_inside", srgb("#b9b2a4"), 0.7)
+plate = mat("dock_plate", srgb("#8c9298"), 0.4, 0.8)
+for k, d in enumerate(DOORS):
+    for dx in (-DW_ / 2 - 0.12, DW_ / 2 + 0.12):
+        box(0.3, 0.7, DHT + 0.2, d + dx, DY1 + 0.05, 0, plastic_blk, key="seal")
+        cyl(0.13, 1.1, d + dx * 1.22, DY1 + 1.0, 0.55, stripe, 24)
+    box(DW_ + 0.7, 0.7, 0.4, d, DY1 + 0.05, DHT, plastic_blk, key="sealtop")
+    box(2.6, 1.8, 0.04, d, DY1 + 0.7, 0.0, plate, key="dockplate")
+    if k < 2:                                                        # two open trailers, backed in
+        for dx in (-1.28, 1.28):
+            box(0.08, 12.5, 2.9, d + dx, DY1 - 6.5, 0.05, trailer, key="trside")
+        box(2.6, 12.5, 0.1, d, DY1 - 6.5, 2.95, trailer, key="trroof")
+        box(2.6, 12.5, 0.06, d, DY1 - 6.5, 0.0, trailer_in, key="trfloor")
+        box(2.6, 0.1, 2.9, d, DY1 - 12.7, 0.05, trailer_in, key="trend")
+        for j in range(3):
+            for dx in (-0.6, 0.6):
+                wrapped_load(d + dx, DY1 - 3.2 - j * 1.5 - 1.6 * k, 0.06, 1.0, 1.15, 1.6)
+# outside the third door: yard, road, a truck pulling away, trees, the supplier's factory
+box(150, 120, 0.02, 0, DY1 - 60.3, -0.06, grass, key="dockgrass")
+box(46, 26, 0.03, 0, DY1 - 13.2, -0.05, asphalt, key="yard")
+box(8, 100, 0.03, 13, DY1 - 60, -0.04, asphalt, key="road")
+for i in range(12):
+    box(0.16, 3.0, 0.01, 13, DY1 - 20 - i * 7, 0.0, white_line, key="roadline")
+TX, TYY = 15.0, DY1 - 34
+box(2.5, 8.0, 2.8, TX, TYY, 1.0, trailer, key="truckbox")
+box(2.3, 2.0, 2.3, TX, TYY - 5.4, 0.7, CAR_COLS[1], key="truckcab")
+for yy in (-5.4, -1.0, 2.4, 3.5):
+    for dx in (-1.05, 1.05):
+        cyl(0.5, 0.35, TX + dx, TYY + yy, 0.5, car_wheel, 24, rot=(0, math.pi / 2, 0))
+for dx in (-0.95, 0.95):
+    box(0.3, 0.05, 0.16, TX + dx, TYY + 4.04, 1.05, tail, key="trucklight")
+fac = mat("factory", srgb("#c9c2b4"), 0.8)
+box(22, 12, 8, 34, DY1 - 88, 0, fac, key="factory")
+box(22.4, 12.4, 0.8, 34, DY1 - 88, 8, frame_navy, key="factorytop")
+for x in (28, 33):
+    cyl(1.0, 17, x, DY1 - 90, 8.5, fac, 24)
+for i in range(16):
+    tree(-6 + i * 4.5 + R.uniform(-1, 1), DY1 - 104 + R.uniform(0, 6), R.uniform(1.6, 2.4))
+for i in range(5):
+    tree(6.5 - (i % 2), DY1 - 34 - i * 11, 1.3)
+    tree(21 + (i % 2), DY1 - 48 - i * 10, 1.2)
+# staged pallets, the big blank board, and a forklift carrying a load in
+for x, y in ((-18.5, -118), (-18.5, -115.2), (-16.2, -118), (-18.5, -108), (-18.5, -105.2), (18.5, -117), (18.5, -114.2), (18.5, -104), (16.2, -104), (5.4, -119.5), (-5.6, -119.5)):
+    wrapped_load(x, y, 0, 1.1, 1.2, R.choice((1.3, 1.6, 1.9)))
+box(12.6, 0.12, 2.9, 0, DY1 + 0.25, 5.1, frame_navy, key="dockboardframe")
+box(12.3, 0.05, 2.6, 0, DY1 + 0.34, 5.25, board_m, key="dockboard")
+for x in (-2.2, 2.2):
+    box(0.12, 24, 0.005, x, dyc, 0.001, M["line"], key="dockline")
+fk = mat("forklift_yellow", srgb("#eeb21c"), 0.35, 0.1, coat=0.5)
+def forklift(x, y, lift=0.35):
+    """Faces +Y, load in front."""
+    box(1.15, 1.9, 0.62, x, y, 0.28, fk, key="fkbody")
+    box(1.1, 0.55, 0.5, x, y - 0.72, 0.88, fk, key="fkweight")
+    box(0.52, 0.5, 0.14, x, y - 0.15, 0.92, plastic_blk, key="fkseat")
+    box(0.52, 0.12, 0.55, x, y - 0.42, 1.0, plastic_blk, key="fkback")
+    for dx in (-0.5, 0.5):
+        box(0.07, 0.07, 1.25, x + dx, y - 0.6, 0.9, plastic_blk, key="fkpost")
+        box(0.07, 0.07, 1.25, x + dx, y + 0.62, 0.9, plastic_blk, key="fkpost")
+        box(0.1, 0.14, 2.5, x + dx * 0.62, y + 1.06, 0.1, plastic_blk, key="fkmast")
+        cyl(0.3, 0.24, x + dx * 1.02, y + 0.66, 0.3, car_wheel, 24, rot=(0, math.pi / 2, 0))
+        cyl(0.25, 0.22, x + dx * 0.98, y - 0.68, 0.25, car_wheel, 24, rot=(0, math.pi / 2, 0))
+        box(0.12, 1.15, 0.05, x + dx * 0.5, y + 1.72, lift, M["steel"], key="fkfork")
+    box(1.1, 1.35, 0.07, x, y + 0.02, 2.14, plastic_blk, key="fkroof")
+    box(0.9, 0.08, 0.5, x, y + 1.15, lift, plastic_blk, key="fkcarriage")
+    wrapped_load(x, y + 1.82, lift + 0.05, 1.1, 1.15, 1.5)
+forklift(0.0, -117.0)
+for x, e in ((-12, 500), (0, 500), (12, 500)):
+    al = bpy.data.lights.new("dockfill", "AREA")
+    al.energy, al.size, al.color = e, 6.0, srgb("#ffe2b8")
+    ao = bpy.data.objects.new("dockfill", al)
+    ao.location = (x, dyc + 6, DH - 0.9)
+    col.objects.link(ao)
+
 # ------------------------------------------------------------------ light
 sun_d = bpy.data.lights.new("sun", "SUN")
 sun_d.energy = 7.0
@@ -716,6 +830,19 @@ world.use_nodes = True
 bg = world.node_tree.nodes["Background"]
 bg.inputs["Color"].default_value = (*srgb("#f3dcb8"), 1)
 bg.inputs["Strength"].default_value = 0.7
+wn = world.node_tree
+lp_, tc_, sp_, rp_ = (wn.nodes.new(t) for t in ("ShaderNodeLightPath", "ShaderNodeTexCoord", "ShaderNodeSeparateXYZ", "ShaderNodeValToRGB"))
+bg2, mx_ = wn.nodes.new("ShaderNodeBackground"), wn.nodes.new("ShaderNodeMixShader")
+rp_.color_ramp.elements[0].position, rp_.color_ramp.elements[0].color = 0.0, (*srgb("#ffdcae"), 1)
+rp_.color_ramp.elements[1].position, rp_.color_ramp.elements[1].color = 0.45, (*srgb("#7fb2de"), 1)
+bg2.inputs["Strength"].default_value = 1.1
+wn.links.new(tc_.outputs["Generated"], sp_.inputs[0])
+wn.links.new(sp_.outputs["Z"], rp_.inputs["Fac"])
+wn.links.new(rp_.outputs["Color"], bg2.inputs["Color"])
+wn.links.new(lp_.outputs["Is Camera Ray"], mx_.inputs[0])
+wn.links.new(bg.outputs[0], mx_.inputs[1])
+wn.links.new(bg2.outputs[0], mx_.inputs[2])
+wn.links.new(mx_.outputs[0], wn.nodes["World Output"].inputs["Surface"])
 # volumetric haze (warm, thin)
 vol = bpy.data.materials.new("haze")
 vol.use_nodes = True
@@ -739,7 +866,8 @@ CAMS = {
     "checkout": ((-2.4, 19.6, 2.9), (-7.5, 7.0, 1.1), 24),
     "entrance": ((-4.2, 11.6, 2.0), (2.2, 21.0, 1.9), 24),
     "desk": ((8.2, 15.2, 1.9), (15.2, 20.6, 2.3), 22),
-    "exterior": ((-17.0, 49.0, 3.4), (-1.0, 21.0, 5.2), 26),
+    "exterior": ((-9.0, 50.5, 4.2), (0.0, 21.0, 5.8), 26),
+    "dock": ((-5.5, -97.0, 2.3), (1.5, -124.0, 2.9), 24),
 }
 # where the camera ends up by the last frame of the move: (location, look-at)
 CAM_END = {
@@ -747,11 +875,14 @@ CAM_END = {
     "checkout": ((-3.4, 17.6, 2.5), (-7.8, 6.0, 1.1)),
     "entrance": ((-2.2, 13.2, 1.9), (2.4, 21.0, 1.8)),
     "desk": ((9.6, 15.6, 1.9), (15.4, 20.6, 2.4)),
-    "exterior": ((-10.0, 43.0, 3.4), (0.0, 21.0, 5.6)),
+    "exterior": ((-4.0, 45.0, 4.2), (0.0, 21.0, 6.0)),
+    "dock": ((-3.0, -101.0, 2.1), (2.0, -124.0, 2.9)),
 }
+HAZE_BY_SHOT = {"exterior": 0.18, "entrance": 0.3, "desk": 0.3, "dock": 0.22, "checkout": 0.55}
 # outside, the sun has to fall on the front of the building instead of through the roof from behind
 if SHOT in ("exterior",):
     sun.rotation_euler = (math.radians(-58), 0, math.radians(-38))
+    skyp.visible_camera = False
 cam_d = bpy.data.cameras.new("cam")
 cam = bpy.data.objects.new("cam", cam_d)
 col.objects.link(cam)
@@ -821,7 +952,7 @@ if ENGINE == "fast":
     rl = nt.nodes.new("CompositorNodeRLayers")
     mul = nt.nodes.new("CompositorNodeMath")
     mul.operation = "MULTIPLY"
-    mul.inputs[1].default_value = float(os.environ.get("HAZE", "0.7"))
+    mul.inputs[1].default_value = float(os.environ.get("HAZE", HAZE_BY_SHOT.get(SHOT, 0.7)))
     mix = nt.nodes.new("CompositorNodeMixRGB")
     mix.inputs[2].default_value = (*(v * 1.5 for v in srgb("#ffd9a0")), 1)
     out = nt.nodes.new("CompositorNodeComposite")
