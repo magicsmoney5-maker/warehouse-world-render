@@ -369,7 +369,7 @@ def tv_box(x, y, z, rot=0.0):
 
 def tyre_stack(x, y, n):
     for k in range(n):
-        place(torus_mesh(0.33, 0.13, M["rubber"]), x, y, 0.15 + 0.14 + k * 0.27)
+        place(tyre_me, x + 0.012 * ((k * 7) % 3 - 1), y + 0.012 * ((k * 5) % 3 - 1), 0.14 + 0.115 + k * 0.232, (0, 0, k * 0.4))
 
 def mattress_rolls(x, y, n):
     for k in range(n):
@@ -379,7 +379,49 @@ def mattress_rolls(x, y, n):
             cyl(0.325, 0.08, x + 0.4, y - 0.35 + j * 0.7, 0.14 + 0.32 + k * 0.62, M["mband"], 32, rot=(0, math.pi / 2, 0))
 
 # one bottle mesh, instanced
-bottle_me = cyl_mesh(0.04, 0.26, M["water"], 12)
+def lathe(name, prof, mats, seg=16):
+    """prof: [(radius, z, material index of the band up to the next point)]"""
+    vs, fs, mi = [], [], []
+    for r_, z_, _ in prof:
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            vs.append((r_ * math.cos(a), r_ * math.sin(a), z_))
+    for k in range(len(prof) - 1):
+        for i in range(seg):
+            j = (i + 1) % seg
+            fs.append((k * seg + i, k * seg + j, (k + 1) * seg + j, (k + 1) * seg + i))
+            mi.append(prof[k][2])
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(vs, [], fs)
+    for m_ in mats:
+        me.materials.append(m_)
+    for p_, i_ in zip(me.polygons, mi):
+        p_.material_index = i_
+        p_.use_smooth = True
+    return me
+
+M["wlabel"] = mat("water_label", srgb("#2f74bd"), 0.45)
+bottle_me = lathe("bottle", [(0.0, -0.13, 0), (0.044, -0.13, 0), (0.047, -0.12, 0), (0.047, -0.035, 1), (0.0475, -0.034, 1), (0.0475, 0.03, 0), (0.047, 0.031, 0),
+                             (0.046, 0.055, 0), (0.034, 0.085, 0), (0.018, 0.1, 0), (0.018, 0.106, 2), (0.021, 0.107, 2), (0.021, 0.13, 2), (0.0, 0.13, 2)],
+                  [M["water"], M["wlabel"], M["cap"]], 14)
+
+def tyre_mesh():
+    seg, vs, fs = 72, [], []
+    prof = [(0.2, -0.09), (0.215, -0.11), (0.325, -0.115), (0.355, -0.09), (0.36, -0.05), (0.36, 0.05), (0.355, 0.09), (0.325, 0.115), (0.215, 0.11), (0.2, 0.09)]
+    for i in range(seg):
+        a = 2 * math.pi * i / seg
+        for k, (r_, z_) in enumerate(prof):
+            rr = r_ - (0.014 if 3 <= k <= 6 and (i + (k > 4)) % 3 == 0 else 0)   # tread grooves
+            vs.append((rr * math.cos(a), rr * math.sin(a), z_))
+    n_ = len(prof)
+    for i in range(seg):
+        for k in range(n_):
+            fs.append((i * n_ + k, ((i + 1) % seg) * n_ + k, ((i + 1) % seg) * n_ + (k + 1) % n_, i * n_ + (k + 1) % n_))
+    me = bpy.data.meshes.new("tyre")
+    me.from_pydata(vs, [], fs)
+    me.materials.append(M["rubber"])
+    return me
+tyre_me = tyre_mesh()
 
 def water_pallet(x, y, layers=5):
     box(1.1, 1.2, 0.14, x, y, 0, M["pallet"], key="pal")
@@ -389,7 +431,6 @@ def water_pallet(x, y, layers=5):
                 o = bpy.data.objects.new("bottle", bottle_me)
                 o.location = (x - 0.45 + i * 0.1, y - 0.5 + j * 0.1, 0.14 + 0.13 + k * 0.27)
                 col.objects.link(o)
-        box(1.04, 1.14, 0.012, x, y, 0.14 + 0.265 + k * 0.27, M["card2"], key="tray")
     box(1.06, 1.16, layers * 0.27, x, y, 0.14, M["wrap"], key="wrapw")
 
 def sack_pallet(x, y, mat_):
@@ -420,7 +461,9 @@ for i in range(48):
             tv_box(xl, yy + 0.3, 0.14 + k * 0.93, rot=0)
     elif kind == "tyre":
         for j in range(2):
-            tyre_stack(xl - 0.0, yy - 0.4 + j * 0.8, 6)
+            if j == 0:
+                box(1.0, 1.7, 0.14, xl, yy, 0, M["pallet"], key="palt")
+            tyre_stack(xl, yy - 0.4 + j * 0.8, 7)
     elif kind == "mattress":
         box(1.7, 1.4, 0.14, xl, yy, 0, M["pallet"], key="palm")
         mattress_rolls(xl, yy, 3)
@@ -452,17 +495,6 @@ lane_light = mat("lane_light", srgb("#fff3d6"), 0.3, emit=srgb("#ffe7b8"), emit_
 paper = mat("paper_towel", srgb("#f4f3ef"), 0.8)
 ptband = mat("pt_band", srgb("#3a78c0"), 0.5)
 coffee = mat("coffee_bag", srgb("#6b4226"), 0.45)
-
-# front wall with a wide entrance/exit opening and daylight outside
-for sx in (-1, 1):
-    box(12.5, 0.3, H, sx * 9.75, FRONT_Y, 0, M["wall"], key="frontwall")
-    box(12.5, 0.32, 2.2, sx * 9.75, FRONT_Y, 0, M["navy"], key="frontnavy")
-    box(12.5, 0.34, 0.25, sx * 9.75, FRONT_Y, 2.2, stripe, key="frontstripe")
-box(7.0, 0.3, H - 4.5, 0, FRONT_Y, 4.5, M["wall"], key="frontlintel")
-outside = mat("outside", srgb("#f6e4c4"), 0.8, emit=srgb("#ffe9c8"), emit_strength=4.0)
-box(30, 0.2, 14, 0, FRONT_Y + 14, 0, outside, key="outside")
-for x in (-3.3, -1.1, 1.1, 3.3):
-    cyl(0.12, 1.1, x, FRONT_Y + 0.8, 0.55, stripe, 20)            # bollards
 
 def flatbed_cart(x, y, rot=0.0, load=True):
     g = []
@@ -522,13 +554,154 @@ def checkout_lane(x, y0=9.0, y1=14.0):
 for x in (-13.0, -9.5, -6.0, 6.0, 9.5, 13.0):
     checkout_lane(x)
 # carts waiting at lane ends and parked by the door
-for x in (-13.0, -6.0, 9.5):
-    flatbed_cart(x - 0.6, 15.4, rot=0.0)
+for x in (-13.0, -6.0):
+    flatbed_cart(x - 0.6, 15.6, rot=0.0)
 for k in range(5):
     flatbed_cart(-11.5 + k * 0.85, 19.6, rot=0.0, load=False)
 # pallets of impulse goods between the lanes and the aisles
 for k, x in enumerate((-14, -10.5, -7, 7, 10.5, 14)):
     case_pallet(x, 6.6, M["oil"] if k % 2 else M["red"], 3)
+# ------------------------------------------------------------------ entrance, member desk, facade and car park
+def poly_mesh(key, pts, width, material, bevel=0.0):
+    """Side profile (y, z) extruded across x, centred; used for cars."""
+    k = ("poly", key, material.name)
+    if k not in _meshes:
+        bm = bmesh.new()
+        a = [bm.verts.new((-width / 2, y_, z_)) for y_, z_ in pts]
+        b = [bm.verts.new((width / 2, y_, z_)) for y_, z_ in pts]
+        bm.faces.new(a)
+        bm.faces.new(list(reversed(b)))
+        for i in range(len(pts)):
+            j = (i + 1) % len(pts)
+            bm.faces.new((a[i], b[i], b[j], a[j]))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        if bevel:
+            bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=3, profile=0.5, affect="EDGES")
+        me = finish_mesh(bm, key, smooth=False)
+        me.materials.append(material)
+        _meshes[k] = me
+    return _meshes[k]
+
+asphalt = noise_mat("asphalt", srgb("#4c4e52"), srgb("#5d5f63"), scale=6, rough=(0.8, 0.95), bump=0.1)
+grass = noise_mat("grass", srgb("#6f8f45"), srgb("#8aa757"), scale=10, rough=(0.9, 1.0), bump=0.2)
+leaf = noise_mat("leaves", srgb("#5f8238"), srgb("#86a84e"), scale=5, rough=(0.8, 0.95), bump=0.4)
+bark = mat("bark", srgb("#6a4b32"), 0.9)
+white_line = mat("bay_line", srgb("#ece8dc"), 0.7)
+kerb = mat("kerb", srgb("#b8b2a6"), 0.8)
+car_glass = mat("car_glass", srgb("#1b2a38"), 0.08, coat=0.4)
+car_wheel = mat("car_wheel", srgb("#17181a"), 0.7)
+tail = mat("tail_light", srgb("#b3221c"), 0.3)
+mat_dark = mat("door_mat", srgb("#3a3733"), 0.95)
+scan_red = mat("scan_red", srgb("#ff4a3a"), 0.3, emit=srgb("#ff3b2a"), emit_strength=5.0)
+board_m = mat("wall_board", srgb("#f4efe4"), 0.6)
+frame_navy = mat("frame_navy", srgb("#22395f"), 0.4, 0.3)
+
+# wall on both sides of the doors, out to the hall corners, and the outside face of the building
+for sx in (-1, 1):
+    box(24.6, 0.3, H, sx * 15.8, FRONT_Y, 0, M["wall"], key="frontwall2")
+    box(24.6, 0.36, 2.2, sx * 15.8, FRONT_Y, 0, M["navy"], key="frontnavy2")
+    box(24.6, 0.40, 0.25, sx * 15.8, FRONT_Y, 2.2, stripe, key="frontstripe2")
+box(7.0, 0.3, H - 4.5, 0, FRONT_Y, 4.5, M["wall"], key="frontlintel2")
+# door frames and the sliding glass leaves, parked open
+for x in (-3.5, 3.5):
+    box(0.22, 0.5, 4.5, x, FRONT_Y, 0, frame_navy, key="doorpost")
+box(7.2, 0.5, 0.45, 0, FRONT_Y, 4.3, frame_navy, key="doorhead")
+for x in (-2.75, 2.75):
+    for dx in (-0.65, 0.65):
+        box(0.08, 0.08, 4.2, x + dx, FRONT_Y - 0.3, 0, frame_navy, key="leafpost")
+    for z in (0.0, 1.1, 4.12):
+        box(1.3, 0.08, 0.1, x, FRONT_Y - 0.3, z, frame_navy, key="leafrail")
+box(4.4, 3.4, 0.02, 0, FRONT_Y - 2.2, 0.0, mat_dark, key="doormat")
+for x in (-3.9, -1.6, 1.6, 3.9):
+    cyl(0.13, 1.1, x, FRONT_Y + 1.5, 0.55, stripe, 24)
+
+# member check: podium with a card scanner on it
+PX_, PY_ = 2.7, 16.6
+box(1.7, 0.8, 1.0, PX_, PY_, 0, navy_m, key="podium")
+box(1.72, 0.82, 0.14, PX_, PY_, 0.78, stripe, key="podiumstripe")
+box(1.86, 0.96, 0.06, PX_, PY_, 1.0, M["pallet"], key="podiumtop")
+box(0.24, 0.2, 0.03, PX_ - 0.45, PY_, 1.06, plastic_blk, key="scanbase")
+cyl(0.03, 0.22, PX_ - 0.45, PY_, 1.19, plastic_blk, 12)
+box(0.26, 0.2, 0.2, PX_ - 0.45, PY_, 1.28, plastic_blk, key="scanhead")
+box(0.18, 0.02, 0.05, PX_ - 0.45, PY_ - 0.11, 1.36, scan_red, key="scanwin")
+box(0.8, 0.03, 0.5, PX_ + 0.42, PY_ + 0.36, 1.06, mat("frosted", srgb("#dfe6ea"), 0.35), key="podiumscreen")
+
+# member services desk against the front wall, with three screens and a big blank board
+DX = 15.5
+box(9.0, 0.9, 1.02, DX, FRONT_Y - 2.4, 0, navy_m, key="desk")
+box(9.04, 0.94, 0.14, DX, FRONT_Y - 2.4, 0.8, stripe, key="deskstripe")
+box(9.2, 1.1, 0.06, DX, FRONT_Y - 2.4, 1.02, M["pallet"], key="desktop")
+for k in (-3, 0, 3):
+    box(0.1, 0.1, 0.3, DX + k, FRONT_Y - 2.3, 1.08, plastic_blk, key="dscrfoot")
+    box(0.95, 0.05, 0.58, DX + k, FRONT_Y - 2.3, 1.32, plastic_blk, key="dscrframe")
+    box(0.89, 0.02, 0.52, DX + k, FRONT_Y - 2.335, 1.35, screen_dark, key="dscr")
+    box(0.3, 0.2, 0.12, DX + k + 0.95, FRONT_Y - 2.5, 1.08, CASES[(k // 3) % 4], key="leaflets")
+box(8.6, 0.12, 3.3, DX, FRONT_Y - 0.28, 3.0, frame_navy, key="boardframe")
+box(8.3, 0.05, 3.0, DX, FRONT_Y - 0.36, 3.15, board_m, key="board")
+for k in range(5):                                                   # queue posts
+    cyl(0.035, 0.95, 11.6 + k * 1.9, FRONT_Y - 5.0, 0.475, M["steel"], 14)
+    cyl(0.16, 0.03, 11.6 + k * 1.9, FRONT_Y - 5.0, 0.015, M["steel"], 24)
+    if k < 4:
+        box(1.9, 0.02, 0.06, 12.55 + k * 1.9, FRONT_Y - 5.0, 0.86, stripe, key="queuetape")
+
+# outside: canopy over the doors and a large blank sign panel
+box(11.0, 4.2, 0.35, 0, FRONT_Y + 2.2, 4.9, frame_navy, key="canopy")
+for x in (-5.2, 5.2):
+    box(0.35, 0.35, 4.9, x, FRONT_Y + 4.0, 0, M["wall"], key="canopypost")
+box(17.0, 0.25, 3.8, 0, FRONT_Y + 0.35, 7.4, frame_navy, key="signframe")
+box(16.5, 0.1, 3.4, 0, FRONT_Y + 0.5, 7.6, board_m, key="sign")
+box(57.0, 0.5, 0.5, 0, FRONT_Y + 0.1, H, frame_navy, key="parapet")
+
+# car park: asphalt, bays, cars, trees, lamp posts
+box(170, 95, 0.02, 0, FRONT_Y + 47.6, -0.03, asphalt, key="asphalt")
+box(60, 2.6, 0.1, 0, FRONT_Y + 3.0, -0.02, kerb, key="pavement")
+def tree(x, y, s):
+    cyl(0.16 * s, 2.4 * s, x, y, 1.2 * s, bark, 10)
+    for k in range(7):
+        a = k * 2.4
+        o = place(sphere_mesh(1.0, leaf), x + math.cos(a) * 0.85 * s * (k > 0), y + math.sin(a) * 0.85 * s * (k > 0), (3.0 + 0.28 * (k % 4)) * s)
+        o.scale = (s * (0.95 + 0.12 * (k % 3)),) * 3
+CAR_COLS = [mat("car%d" % i, srgb(c), 0.25, 0.2, coat=0.8) for i, c in enumerate(("#c9ced3", "#2f4f7f", "#a5352c", "#e9e6df", "#4a4f55", "#7f8f5a"))]
+def car(x, y, paint, flip=False):
+    s = -1 if flip else 1
+    body = [(-2.2, 0.35), (2.2, 0.35), (2.25, 0.75), (1.35, 0.95), (-1.9, 1.0), (-2.25, 0.8)]
+    cabin = [(0.95, 0.93), (0.25, 1.48), (-1.35, 1.48), (-1.95, 0.97)]
+    roof = [(0.2, 1.46), (0.1, 1.53), (-1.25, 1.53), (-1.38, 1.46)]
+    rz = (0, 0, math.pi if flip else 0)
+    place(poly_mesh("carbody", body, 1.8, paint, 0.09), x, y, 0, rz)
+    place(poly_mesh("carcabin", cabin, 1.56, car_glass, 0.05), x, y, 0, rz)
+    place(poly_mesh("carroof", roof, 1.5, paint, 0.02), x, y, 0, rz)
+    for wx in (-0.83, 0.83):
+        for wy in (-1.35, 1.4):
+            cyl(0.33, 0.22, x + wx, y + wy * s, 0.33, car_wheel, 24, rot=(0, math.pi / 2, 0))
+            cyl(0.19, 0.235, x + wx, y + wy * s, 0.33, M["rim"], 16, rot=(0, math.pi / 2, 0))
+        box(0.3, 0.05, 0.14, x + wx * 0.78, y - 2.23 * s, 0.72, tail, key="taillight")
+for row, yy in enumerate((FRONT_Y + 14, FRONT_Y + 20.5, FRONT_Y + 34, FRONT_Y + 40.5)):
+    for i in range(-14, 15):
+        x = i * 2.8
+        if abs(x) < 3.0:
+            continue
+        box(0.1, 5.0, 0.01, x - 1.4, yy, 0.0, white_line, key="bay")
+        if R.random() < 0.72:
+            car(x, yy + R.uniform(-0.25, 0.25), CAR_COLS[R.randrange(len(CAR_COLS))], flip=row % 2 == 0)
+for yy in (FRONT_Y + 17.2, FRONT_Y + 37.2):
+    for i in range(-3, 4):
+        if i == 0:
+            continue
+        x = i * 12.6
+        box(2.2, 1.5, 0.16, x, yy, 0, kerb, key="island")
+        box(1.9, 1.2, 0.04, x, yy, 0.16, grass, key="islandgrass")
+        tree(x, yy, 1.0 + 0.15 * (i % 3))
+for x in (-19, 19):
+    for yy in (FRONT_Y + 17.2, FRONT_Y + 37.2):
+        cyl(0.09, 8.0, x, yy, 4.0, M["truss"], 12)
+        box(1.6, 0.35, 0.14, x, yy, 8.0, M["truss"], key="parklamp")
+box(170, 30, 0.1, 0, FRONT_Y + 108, -0.06, grass, key="verge")
+for i in range(40):
+    tree(-78 + i * 4 + R.uniform(-1, 1), FRONT_Y + 97 + R.uniform(0, 8), R.uniform(1.5, 2.4))
+for x, yy, rr_ in ((5.5, FRONT_Y + 9.5, 0.4), (-7.5, FRONT_Y + 10.5, -0.2)):
+    flatbed_cart(x, yy, rot=rr_)
+
 # ------------------------------------------------------------------ light
 sun_d = bpy.data.lights.new("sun", "SUN")
 sun_d.energy = 7.0
@@ -564,14 +737,21 @@ SHOT = argv[3] if len(argv) > 3 else "aisle"
 CAMS = {
     "aisle": ((0.0, 9.0, 1.75), (0.0, -60.0, 2.6), 22),
     "checkout": ((-2.4, 19.6, 2.9), (-7.5, 7.0, 1.1), 24),
-    "entrance": ((2.5, 2.0, 2.2), (0.0, 21.0, 2.4), 24),
+    "entrance": ((-4.2, 11.6, 2.0), (2.2, 21.0, 1.9), 24),
+    "desk": ((8.2, 15.2, 1.9), (15.2, 20.6, 2.3), 22),
+    "exterior": ((-17.0, 49.0, 3.4), (-1.0, 21.0, 5.2), 26),
 }
 # where the camera ends up by the last frame of the move: (location, look-at)
 CAM_END = {
     "aisle": ((0.0, 2.5, 1.75), (0.0, -60.0, 2.6)),
     "checkout": ((-3.4, 17.6, 2.5), (-7.8, 6.0, 1.1)),
-    "entrance": ((1.2, 6.0, 2.0), (0.0, 21.0, 2.2)),
+    "entrance": ((-2.2, 13.2, 1.9), (2.4, 21.0, 1.8)),
+    "desk": ((9.6, 15.6, 1.9), (15.4, 20.6, 2.4)),
+    "exterior": ((-10.0, 43.0, 3.4), (0.0, 21.0, 5.6)),
 }
+# outside, the sun has to fall on the front of the building instead of through the roof from behind
+if SHOT in ("exterior",):
+    sun.rotation_euler = (math.radians(-58), 0, math.radians(-38))
 cam_d = bpy.data.cameras.new("cam")
 cam = bpy.data.objects.new("cam", cam_d)
 col.objects.link(cam)

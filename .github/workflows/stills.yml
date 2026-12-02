@@ -1,0 +1,60 @@
+name: Stills
+# One frame of each listed shot, one machine each, for checking a location before rendering its move.
+on:
+  workflow_dispatch:
+    inputs:
+      shots:
+        description: JSON list of shots
+        default: '["aisle","checkout","entrance","desk","exterior"]'
+      samples:
+        default: "16"
+
+permissions:
+  contents: read
+
+env:
+  BLENDER: blender-4.5.17-linux-x64
+  BLENDER_SHA256: b7d09d1aa7c346fed1e56390e815dbf1589d47324734fbad9e2007fe75ca0b8d
+
+jobs:
+  still:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shot: ${{ fromJSON(inputs.shots) }}
+    env:
+      SHOT: ${{ matrix.shot }}
+      SAMPLES: ${{ inputs.samples }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: ${{ env.BLENDER }}
+      - name: Download Blender and check it
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o b.tar.xz "https://download.blender.org/release/Blender4.5/$BLENDER.tar.xz"
+          echo "$BLENDER_SHA256  b.tar.xz" | sha256sum -c -
+          mkdir -p ~/blender && tar -xJf b.tar.xz -C ~/blender --strip-components=1
+      - name: System libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1 libegl1 libxi6 libxkbcommon0 libxxf86vm1 libxfixes3 libxrender1 libsm6
+      - name: Render
+        run: |
+          ~/blender/blender --factory-startup --background --python-exit-code 3 \
+            --python blender/warehouse_aisle.py -- "$SHOT.png" fast "$SAMPLES" "$SHOT" 2>&1 \
+            | grep --line-buffered -E "^(OBJECTS|WROTE)|Error|Traceback|File " | tee "$SHOT.log"
+          exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: still-${{ matrix.shot }}
+          path: |
+            *.png
+            *.log
+          retention-days: 7
