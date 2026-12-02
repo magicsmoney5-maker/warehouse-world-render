@@ -1,0 +1,70 @@
+name: Test render
+# Draws two frames of one shot with each engine, to compare speed and look.
+on:
+  workflow_dispatch:
+    inputs:
+      shot:
+        description: aisle, checkout or entrance
+        default: aisle
+        type: choice
+        options: [aisle, checkout, entrance]
+      samples:
+        description: samples per pixel
+        default: "32"
+
+permissions:
+  contents: read
+
+env:
+  BLENDER: blender-4.5.17-linux-x64
+  BLENDER_SHA256: b7d09d1aa7c346fed1e56390e815dbf1589d47324734fbad9e2007fe75ca0b8d
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [eevee, cycles]
+    env:
+      SHOT: ${{ inputs.shot }}
+      SAMPLES: ${{ inputs.samples }}
+      ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache Blender
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: ${{ env.BLENDER }}
+      - name: Download Blender and check it
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o b.tar.xz "https://download.blender.org/release/Blender4.5/$BLENDER.tar.xz"
+          echo "$BLENDER_SHA256  b.tar.xz" | sha256sum -c -
+          mkdir -p ~/blender && tar -xJf b.tar.xz -C ~/blender --strip-components=1
+      - name: System libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libegl1 libgl1-mesa-dri libxi6 libxkbcommon0 libxxf86vm1 libxfixes3 libxrender1 libsm6
+      - name: Render
+        run: |
+          nproc; free -g | head -2
+          case "$SAMPLES" in ''|*[!0-9]*) echo "samples must be a number"; exit 1;; esac
+          xvfb-run -a ~/blender/blender --factory-startup --background --python-exit-code 3 \
+            --python blender/warehouse_aisle.py -- "out" "$ENGINE" "$SAMPLES" "$SHOT" 0 1 150 2>&1 \
+            | grep -vE "Rendering [0-9]+ / |Sample [0-9]+/" | tee render.log
+          exit "${PIPESTATUS[0]}"
+      - name: Timings
+        if: always()
+        run: grep -E "^(OBJECTS|FRAME)|Error" render.log >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ inputs.shot }}-${{ matrix.engine }}
+          path: |
+            out/*.png
+            render.log
+          retention-days: 7
