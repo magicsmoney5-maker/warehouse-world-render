@@ -1,0 +1,109 @@
+name: Render shot
+# Splits one camera move across parallel machines, then joins the frames into an MP4.
+on:
+  workflow_dispatch:
+    inputs:
+      shot:
+        default: aisle
+        type: choice
+        options: [aisle, checkout, entrance]
+      frames:
+        description: number of frames in the move (24 a second)
+        default: "96"
+      machines:
+        description: parallel machines (1-19)
+        default: "19"
+      samples:
+        default: "16"
+
+permissions:
+  contents: read
+
+env:
+  BLENDER: blender-4.5.17-linux-x64
+  BLENDER_SHA256: b7d09d1aa7c346fed1e56390e815dbf1589d47324734fbad9e2007fe75ca0b8d
+  SHOT: ${{ inputs.shot }}
+  FRAMES: ${{ inputs.frames }}
+  MACHINES: ${{ inputs.machines }}
+  SAMPLES: ${{ inputs.samples }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      chunks: ${{ steps.p.outputs.chunks }}
+    steps:
+      - id: p
+        run: |
+          for v in "$FRAMES" "$MACHINES" "$SAMPLES"; do case "$v" in ''|*[!0-9]*) echo "inputs must be whole numbers"; exit 1;; esac; done
+          [ "$MACHINES" -ge 1 ] && [ "$MACHINES" -le 19 ] && [ "$FRAMES" -ge "$MACHINES" ] || { echo "bad range"; exit 1; }
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, os
+          n, m = int(os.environ["FRAMES"]), int(os.environ["MACHINES"])
+          print("chunks=" + json.dumps([{"first": n * i // m, "last": n * (i + 1) // m - 1} for i in range(m)]))
+          EOF
+
+  render:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: ${{ fromJSON(needs.plan.outputs.chunks) }}
+    env:
+      FIRST: ${{ matrix.chunk.first }}
+      LAST: ${{ matrix.chunk.last }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: ${{ env.BLENDER }}
+      - name: Download Blender and check it
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o b.tar.xz "https://download.blender.org/release/Blender4.5/$BLENDER.tar.xz"
+          echo "$BLENDER_SHA256  b.tar.xz" | sha256sum -c -
+          mkdir -p ~/blender && tar -xJf b.tar.xz -C ~/blender --strip-components=1
+      - name: System libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1 libegl1 libxi6 libxkbcommon0 libxxf86vm1 libxfixes3 libxrender1 libsm6
+      - name: Render
+        run: |
+          ~/blender/blender --factory-startup --background --python-exit-code 3 \
+            --python blender/warehouse_aisle.py -- out fast "$SAMPLES" "$SHOT" "$FIRST" "$LAST" "$FRAMES" 2>&1 \
+            | grep --line-buffered -E "^(OBJECTS|FRAME)|Error|Traceback|File " | tee "render_$FIRST.log"
+          exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frames-${{ matrix.chunk.first }}
+          path: |
+            out/*.png
+            render_*.log
+          retention-days: 3
+
+  join:
+    needs: render
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          merge-multiple: true
+      - name: Check every frame is there, then encode
+        run: |
+          n=$(ls out/*.png | wc -l); echo "$n of $FRAMES frames"; [ "$n" -eq "$FRAMES" ]
+          grep -hE "^FRAME" render_*.log | awk '{s+=$4; if($4>m)m=$4} END {printf "average %.0f s a frame, slowest %.0f s\n", s/NR, m}' | tee -a "$GITHUB_STEP_SUMMARY" timing.txt
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; }
+          ffmpeg -hide_banner -loglevel error -y -framerate 24 -i "out/${SHOT}_%05d.png" -c:v libx264 -crf 16 -preset slow -pix_fmt yuv420p -movflags +faststart "${SHOT}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video-${{ inputs.shot }}
+          path: |
+            *.mp4
+            timing.txt
+          retention-days: 14

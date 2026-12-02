@@ -618,10 +618,19 @@ if ENGINE == "fast":
     for o in list(bpy.data.objects):
         if o.type == "LIGHT" and o.data.type == "SPOT":
             bpy.data.objects.remove(o)
+    # see-through surfaces make the distance haze grainy: drop the thin shrink-wrap, make bottles and oil solid
+    for o in list(bpy.data.objects):
+        if o.type == "MESH" and o.data.materials and o.data.materials[0] == M["wrap"]:
+            bpy.data.objects.remove(o)
+    for k_, c_ in (("water", "#8fc3e6"), ("oil", "#e8b52a")):
+        bs = M[k_].node_tree.nodes["Principled BSDF"]
+        bs.inputs["Alpha"].default_value = 1.0
+        bs.inputs["Base Color"].default_value = (*srgb(c_), 1)
+        bs.inputs["Roughness"].default_value = 0.18
     # haze: a warm tint by distance, composited from the mist pass
     bpy.data.objects.remove(hz)
-    M["sky"].node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = float(os.environ.get("SKY", "10"))
-    scene.view_settings.exposure = float(os.environ.get("EXPOSURE", "-0.3"))
+    M["sky"].node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = float(os.environ.get("SKY", "8"))
+    scene.view_settings.exposure = float(os.environ.get("EXPOSURE", "-0.1"))
     bpy.context.view_layer.use_pass_mist = True
     world.mist_settings.start = 12.0
     world.mist_settings.depth = 95.0
@@ -632,7 +641,7 @@ if ENGINE == "fast":
     rl = nt.nodes.new("CompositorNodeRLayers")
     mul = nt.nodes.new("CompositorNodeMath")
     mul.operation = "MULTIPLY"
-    mul.inputs[1].default_value = float(os.environ.get("HAZE", "0.75"))
+    mul.inputs[1].default_value = float(os.environ.get("HAZE", "0.7"))
     mix = nt.nodes.new("CompositorNodeMixRGB")
     mix.inputs[2].default_value = (*(v * 1.5 for v in srgb("#ffd9a0")), 1)
     out = nt.nodes.new("CompositorNodeComposite")
