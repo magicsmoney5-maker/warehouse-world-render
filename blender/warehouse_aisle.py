@@ -596,7 +596,51 @@ r.image_settings.file_format = "PNG"
 scene.view_settings.view_transform = "AgX"
 scene.view_settings.look = "AgX - Medium High Contrast"
 scene.view_settings.exposure = 0.35
-if ENGINE == "cycles":
+if ENGINE == "fast":
+    r.engine = "CYCLES"
+    c = scene.cycles
+    c.device = "CPU"
+    c.samples = SAMPLES
+    c.use_adaptive_sampling = True
+    c.adaptive_threshold = 0.05
+    c.use_denoising = True
+    c.denoiser = "OPENIMAGEDENOISE"
+    c.max_bounces = 4
+    c.diffuse_bounces = 2
+    c.glossy_bounces = 2
+    c.transmission_bounces = 2
+    c.transparent_max_bounces = 6
+    c.caustics_reflective = c.caustics_refractive = False
+    c.sample_clamp_indirect = 4.0
+    c.use_light_tree = True
+    r.use_persistent_data = True
+    # the pendant spots add 40-odd lamps to sample for almost no visible light next to the skylights
+    for o in list(bpy.data.objects):
+        if o.type == "LIGHT" and o.data.type == "SPOT":
+            bpy.data.objects.remove(o)
+    # haze: a warm tint by distance, composited from the mist pass
+    bpy.data.objects.remove(hz)
+    M["sky"].node_tree.nodes["Principled BSDF"].inputs["Emission Strength"].default_value = float(os.environ.get("SKY", "10"))
+    scene.view_settings.exposure = float(os.environ.get("EXPOSURE", "-0.3"))
+    bpy.context.view_layer.use_pass_mist = True
+    world.mist_settings.start = 12.0
+    world.mist_settings.depth = 95.0
+    world.mist_settings.falloff = "LINEAR"
+    scene.use_nodes = True
+    nt = scene.node_tree
+    nt.nodes.clear()
+    rl = nt.nodes.new("CompositorNodeRLayers")
+    mul = nt.nodes.new("CompositorNodeMath")
+    mul.operation = "MULTIPLY"
+    mul.inputs[1].default_value = float(os.environ.get("HAZE", "0.75"))
+    mix = nt.nodes.new("CompositorNodeMixRGB")
+    mix.inputs[2].default_value = (*(v * 1.5 for v in srgb("#ffd9a0")), 1)
+    out = nt.nodes.new("CompositorNodeComposite")
+    nt.links.new(rl.outputs["Mist"], mul.inputs[0])
+    nt.links.new(mul.outputs[0], mix.inputs[0])
+    nt.links.new(rl.outputs["Image"], mix.inputs[1])
+    nt.links.new(mix.outputs[0], out.inputs[0])
+elif ENGINE == "cycles":
     r.engine = "CYCLES"
     scene.cycles.samples = SAMPLES
     scene.cycles.use_denoising = True

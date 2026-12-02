@@ -1,0 +1,65 @@
+name: Fast settings test
+# Tries several speed and light settings on the same two frames, one machine each.
+on:
+  workflow_dispatch:
+    inputs:
+      shot:
+        default: aisle
+        type: choice
+        options: [aisle, checkout, entrance]
+
+permissions:
+  contents: read
+
+env:
+  BLENDER: blender-4.5.17-linux-x64
+  BLENDER_SHA256: b7d09d1aa7c346fed1e56390e815dbf1589d47324734fbad9e2007fe75ca0b8d
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: a, samples: 16, sky: 10, exposure: -0.3, haze: 0.75 }
+          - { name: b, samples: 16, sky: 6, exposure: -0.3, haze: 0.6 }
+          - { name: c, samples: 32, sky: 6, exposure: 0.0, haze: 0.6 }
+    env:
+      SHOT: ${{ inputs.shot }}
+      SAMPLES: ${{ matrix.samples }}
+      SKY: ${{ matrix.sky }}
+      EXPOSURE: ${{ matrix.exposure }}
+      HAZE: ${{ matrix.haze }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: ${{ env.BLENDER }}
+      - name: Download Blender and check it
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o b.tar.xz "https://download.blender.org/release/Blender4.5/$BLENDER.tar.xz"
+          echo "$BLENDER_SHA256  b.tar.xz" | sha256sum -c -
+          mkdir -p ~/blender && tar -xJf b.tar.xz -C ~/blender --strip-components=1
+      - name: System libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgl1 libegl1 libxi6 libxkbcommon0 libxxf86vm1 libxfixes3 libxrender1 libsm6
+      - name: Render
+        run: |
+          ~/blender/blender --factory-startup --background --python-exit-code 3 \
+            --python blender/warehouse_aisle.py -- out fast "$SAMPLES" "$SHOT" 0 1 150 2>&1 \
+            | grep --line-buffered -E "^(OBJECTS|FRAME)|Error|Traceback|File |^Time:" | tee render.log
+          exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fast-${{ matrix.name }}
+          path: |
+            out/*.png
+            render.log
+          retention-days: 7
