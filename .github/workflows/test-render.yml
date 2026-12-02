@@ -8,6 +8,11 @@ on:
         default: aisle
         type: choice
         options: [aisle, checkout, entrance]
+      engines:
+        description: which engines to test
+        default: '["cycles"]'
+        type: choice
+        options: ['["cycles"]', '["eevee"]', '["eevee","cycles"]']
       samples:
         description: samples per pixel
         default: "32"
@@ -26,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [eevee, cycles]
+        engine: ${{ fromJSON(inputs.engines) }}
     env:
       SHOT: ${{ inputs.shot }}
       SAMPLES: ${{ inputs.samples }}
@@ -42,7 +47,7 @@ jobs:
       - name: Download Blender and check it
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL -o b.tar.xz "https://download.blender.org/release/Blender4.5/$BLENDER.tar.xz"
+          curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o b.tar.xz "https://download.blender.org/release/Blender4.5/$BLENDER.tar.xz"
           echo "$BLENDER_SHA256  b.tar.xz" | sha256sum -c -
           mkdir -p ~/blender && tar -xJf b.tar.xz -C ~/blender --strip-components=1
       - name: System libraries
@@ -55,7 +60,7 @@ jobs:
           case "$SAMPLES" in ''|*[!0-9]*) echo "samples must be a number"; exit 1;; esac
           xvfb-run -a ~/blender/blender --factory-startup --background --python-exit-code 3 \
             --python blender/warehouse_aisle.py -- "out" "$ENGINE" "$SAMPLES" "$SHOT" 0 1 150 2>&1 \
-            | grep -vE "Rendering [0-9]+ / |Sample [0-9]+/" | tee render.log
+            | grep --line-buffered -vE "Rendering [0-9]+ / |Sample [0-9]+/" | tee render.log
           exit "${PIPESTATUS[0]}"
       - name: Timings
         if: always()
